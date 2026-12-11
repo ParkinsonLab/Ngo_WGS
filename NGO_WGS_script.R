@@ -1,6 +1,7 @@
 #Sept 26th 2023 Duncan Carruthers-Lay
 
 # Load libraries and set working directory 
+# Load libraries and set working directory 
 library(tidyverse)
 library(cluster)
 library(factoextra)
@@ -18,16 +19,16 @@ library(RColorBrewer)
 library(maps)
 library(heatmaply)
 library(jsonlite)
+library(fastbaps)
 library(phytools)
 library(mclust)
-#library(clusterProfiler)
+library(clusterProfiler)
 library(ggrepel)
 library(vcfR)
 library(qqman)
 library(manhattanly)
 library(gggenes)
-
-setwd("C:/Users/dunca/OneDrive - University of Toronto/Documents/Projects/Ngoclustering/New_test_IPNC")
+library(ggrepel)
 
 # Filtering of initial set of runs from the NCBI SRA  ---------------------
 NCBI_SRA_fastq <- read.csv("SRA/SRA_RunTable_nofastq.txt", na.strings = c("", " ", NA)) %>%
@@ -37,7 +38,7 @@ NCBI_SRA_nofastq <- read.csv("SRA/SRA_RunTable_Sept26_2023.txt", na.strings = c(
 NCBI_SRA_raw <- bind_rows(NCBI_SRA_nofastq, NCBI_SRA_fastq)
 
 # Date of isolation -------------------------------------------------------
-
+#Consolidate date of isolation
 NCBI_SRA_date <- NCBI_SRA_raw %>%
   select(Run, Collection_Date, Isolation_date, Collection.Date, collection_date, year.month) %>%
   mutate(Collection_Date = case_when(grepl(x=Collection_Date, 'missing', ignore.case = TRUE) ~ NA_character_,
@@ -74,7 +75,7 @@ colnames(NCBI_SRA_date)[2] <- "Year"
 
 
 # Country -----------------------------------------------------------------
-
+#Consolidate country of isolation
 NCBI_SRA_Country <- NCBI_SRA_raw %>%
   select(Run, Isolation_source, BioProject, geo_loc_name_country, geo_loc_name_country_continent,
          collected_by, geo_loc_name, Lat_Lon, geographic_location_.country_and.or_sea.,
@@ -133,7 +134,7 @@ NCBI_SRA_Country <- NCBI_SRA_raw %>%
 unique(NCBI_SRA_Country$Country)
 
 # Sex ---------------------------------------------------------------------
-
+#Consolidate sex
 NCBI_SRA_sex <- NCBI_SRA_raw %>%
   select(Run, sex, host_sex) %>%
   mutate(Sex = case_when(sex == "male" ~ "Male",
@@ -145,7 +146,7 @@ NCBI_SRA_sex <- NCBI_SRA_raw %>%
   select(Run, Sex) %>%
   filter(!is.na(Sex))
 # Site of Isolation -------------------------------------------------------
-
+#Consolidate site of isolation
 NCBI_SRA_site <- NCBI_SRA_raw %>%
   select(Run, Isolation_source, host_tissue_sampled, isolation_source_host_associated, Source,
          isolation.source, isolation_source) %>%
@@ -726,24 +727,6 @@ pal <- colorRampPalette(c("grey95", "#023958"))(2)
 heatmap.2(gene_hmap_df, Colv = FALSE, labRow = NA, labCol = NA, dendrogram = 'row',
         xlab = "Genes", ylab = "Isolates", RowSideColors = isolate_popnet_colours$color,
         col = pal, key = FALSE)
-
-#interactive heatmap with heatmaply of only accessory genes to speed up
-gene_meta <- read.csv("gene_metadata.csv")
-accessory_genes <- gene_meta %>%
-  filter(Pangenome != "Core")
-
-acces_hmap_df <- panaroo_gc %>% 
-  filter(Gene %in% accessory_genes$Gene) %>%
-  column_to_rownames("Gene") %>%
-  t()
-
-hmap_gradient <- ggplot2::scale_fill_gradient2(low = "lightgrey", high = "navy",
-                                               midpoint = 0.5, limits =c(0,1))
-heatmaply(acces_hmap_df, Colv = NA,
-          scale_fill_gradient_fun = hmap_gradient, hide_colorbar = TRUE,
-          showticklabels = FALSE)
-
-
 # Mobile elements ---------------------------------------------------------
 isolate_metadata <- read.csv("isolate_metadata.csv")
 gene_meta <- read.csv("gene_metadata.csv")
@@ -904,6 +887,40 @@ isolate_metadata <- isolate_metadata %>%
                                     TRUE ~ "Yes"))
 write.csv(isolate_metadata, "isolate_metadata.csv", quote = F, row.names = F)
 
+#mobile elements from pubMLST
+gene_meta <- read.csv("gene_metadata.csv")
+
+#Blac
+blac_pub <- read.csv("panaroo_results/mobile_element_map/blac.csv") %>%
+  select(Gene = Contig, Match, Locus) %>%
+  filter(Match != "-")
+blac_comp <- gene_meta %>%
+  left_join(blac_pub) %>%
+  select(Gene, Match, Locus, Blac_gene, Blac_p)
+
+#pConj
+pConj_pub <- read.csv("panaroo_results/mobile_element_map/pConj.csv") %>%
+  select(Gene = Contig, Match, Locus) %>%
+  filter(Match != "-")
+pConj_comp <- gene_meta %>%
+  left_join(pConj_pub) %>%
+  select(Gene, Match, Locus, Conjugative_gene, pConj)
+
+#GGI
+GGI_pub <- read.csv("panaroo_results/mobile_element_map/GGI.csv") %>%
+  select(Gene = Contig, Match, Locus) %>%
+  filter(Match != "-")
+GGI_comp <- gene_meta %>%
+  left_join(GGI_pub) %>%
+  select(Gene, Match, Locus, GGI_gene, GGI_pub)
+
+#pCryptic
+pCryptic_pub <- read.csv("panaroo_results/mobile_element_map/pCryptic.csv") %>%
+  select(Gene = Contig, Match, Locus) %>%
+  filter(Match != "-")
+pCryptic_comp <- gene_meta %>%
+  left_join(pCryptic_pub) %>%
+  select(Gene, Match, Locus, cryptic_gene, pCryptic)
 # AMR ---------------------------------------------------------------------
 
 #Pathogenwatch predictions
@@ -938,209 +955,7 @@ pwatch_AMR_plot <- ggplot(data = pwatch_AMR_df, aes(x=Antibiotic, y=n, fill = Re
   theme(axis.text.x = element_text(angle = 20, vjust = 0.75))
 pwatch_AMR_plot
 
-ggsave("paper assembly/Figures/pwatch_amr.png", pwatch_AMR_plot, height = 8, width = 11, units = "in", dpi = 300)
-
-#Comparison of predictions and MIC
-MIC_pub_data <- read.csv("MIC_data/pubmlst_MIC.csv")
-
-#Ciprofloxacin
-MIC_CIP <- MIC_pub_data %>%
-  select(name, CIP_R) %>%
-  filter(!is.na(CIP_R)) %>%
-  filter(CIP_R != "I")
-
-pwatch_CIP <- pwatch_AMR %>%
-  filter(Genome.Name %in% MIC_CIP$name) %>%
-  select(Genome.Name, Ciprofloxacin)
-colnames(pwatch_CIP) <- c("name", "Predicted")
-
-CIP_df <- MIC_CIP %>%
-  left_join(pwatch_CIP) %>%
-  filter(!is.na(Predicted)) %>%
-  count(CIP_R, Predicted)
-colnames(CIP_df)[1] <- "CIP_MIC"
-CIP_df$Predicted <- str_replace_all(CIP_df$Predicted, "NOT_FOUND", "SUSCEPTIBLE")
-CIP_df$Predicted <- factor(CIP_df$Predicted, levels = c("SUSCEPTIBLE", "INTERMEDIATE", "RESISTANT"))
-CIP_df[nrow(CIP_df) + 1,] = c("R","SUSCEPTIBLE", 0)
-CIP_df$n <- as.numeric(CIP_df$n)
-
-CIP_plot <- ggplot(data = CIP_df, aes(x=CIP_MIC, y=n, fill = Predicted)) +
-  geom_bar(stat = "identity", position = position_dodge2(preserve = "single")) +
-  scale_fill_manual(values = c("#5EF79E", "#B75EF7")) +
-  theme_bw() +
-  ylab("# of isolates") +
-  xlab("Ciprofloxacin")
-CIP_plot
-#Tetracycline
-MIC_TET <- MIC_pub_data %>%
-  select(name, TET_R) %>%
-  filter(!is.na(TET_R))
-MIC_TET$TET_R <- str_replace_all(MIC_TET$TET_R, "DS", "I")
-
-pwatch_TET <- pwatch_AMR %>%
-  filter(Genome.Name %in% MIC_TET$name) %>%
-  select(Genome.Name, Tetracycline)
-colnames(pwatch_TET) <- c("name", "Predicted")
-
-TET_df <- MIC_TET %>%
-  left_join(pwatch_TET) %>%
-  filter(!is.na(Predicted)) %>%
-  count(TET_R, Predicted)
-colnames(TET_df)[1] <- "TET_MIC"
-TET_df$Predicted <- str_replace_all(TET_df$Predicted, "NOT_FOUND", "SUSCEPTIBLE")
-TET_df$Predicted <- factor(TET_df$Predicted, levels = c("SUSCEPTIBLE", "INTERMEDIATE", "RESISTANT"))
-TET_df[nrow(TET_df) + 1,] = c("S","RESISTANT", 0)
-TET_df$n <- as.numeric(TET_df$n)
-TET_df$TET_MIC <- factor(TET_df$TET_MIC, levels = c("S", "I", "R"))
-
-TET_plot <- ggplot(data = TET_df, aes(x=TET_MIC, y=n, fill = Predicted)) +
-  geom_bar(stat = "identity", position = position_dodge2(preserve = "single")) +
-  scale_fill_manual(values = c("#5EF79E", "#F7BF5E", "#B75EF7")) +
-  theme_bw() +
-  ylab("# of isolates") +
-  xlab("Tetracycline")
-TET_plot
-
-#Penicillin
-MIC_PEN <- MIC_pub_data %>%
-  select(name, PEN_R) %>%
-  filter(!is.na(PEN_R))
-MIC_PEN$PEN_R <- str_replace_all(MIC_PEN$PEN_R, "DS", "I")
-
-pwatch_PEN <- pwatch_AMR %>%
-  filter(Genome.Name %in% MIC_PEN$name) %>%
-  select(Genome.Name, Penicillin)
-colnames(pwatch_PEN) <- c("name", "Predicted")
-
-PEN_df <- MIC_PEN %>%
-  left_join(pwatch_PEN) %>%
-  filter(!is.na(Predicted)) %>%
-  count(PEN_R, Predicted)
-colnames(PEN_df)[1] <- "PEN_MIC"
-PEN_df$Predicted <- str_replace_all(PEN_df$Predicted, "NOT_FOUND", "SUSCEPTIBLE")
-PEN_df$Predicted <- factor(PEN_df$Predicted, levels = c("SUSCEPTIBLE", "INTERMEDIATE", "RESISTANT"))
-PEN_df[nrow(PEN_df) + 1,] = c("I","SUSCEPTIBLE", 0)
-PEN_df[nrow(PEN_df) + 1,] = c("R","SUSCEPTIBLE", 0)
-PEN_df[nrow(PEN_df) + 1,] = c("S","RESISTANT", 0)
-PEN_df$n <- as.numeric(PEN_df$n)
-PEN_df$PEN_MIC <- factor(PEN_df$PEN_MIC, levels = c("S", "I", "R"))
-
-PEN_plot <- ggplot(data = PEN_df, aes(x=PEN_MIC, y=n, fill = Predicted)) +
-  geom_bar(stat = "identity", position = position_dodge2(preserve = "single")) +
-  scale_fill_manual(values = c("#5EF79E", "#F7BF5E", "#B75EF7")) +
-  theme_bw() +
-  ylab("# of isolates") +
-  xlab("Penicillin")
-PEN_plot
-
-#Azithromycin
-MIC_AZM <- MIC_pub_data %>%
-  select(name, AZM_R) %>%
-  filter(!is.na(AZM_R))
-MIC_AZM$AZM_R <- str_replace_all(MIC_AZM$AZM_R, "DS", "R")
-
-pwatch_AZM <- pwatch_AMR %>%
-  filter(Genome.Name %in% MIC_AZM$name) %>%
-  select(Genome.Name, Azithromycin)
-colnames(pwatch_AZM) <- c("name", "Predicted")
-
-AZM_df <- MIC_AZM %>%
-  left_join(pwatch_AZM) %>%
-  filter(!is.na(Predicted)) %>%
-  count(AZM_R, Predicted)
-colnames(AZM_df)[1] <- "AZM_MIC"
-AZM_df$Predicted <- str_replace_all(AZM_df$Predicted, "NOT_FOUND", "SUSCEPTIBLE")
-AZM_df$Predicted <- factor(AZM_df$Predicted, levels = c("SUSCEPTIBLE", "INTERMEDIATE", "RESISTANT"))
-AZM_df[nrow(AZM_df) + 1,] = c("S","RESISTANT", 0)
-AZM_df$n <- as.numeric(AZM_df$n)
-
-AZM_plot <- ggplot(data = AZM_df, aes(x=AZM_MIC, y=n, fill = Predicted)) +
-  geom_bar(stat = "identity", position = position_dodge2(preserve = "single")) +
-  scale_fill_manual(values = c("#5EF79E", "#B75EF7")) +
-  theme_bw() +
-  ylab("# of isolates") +
-  xlab("Azithromycin")
-AZM_plot
-
-#Cefixime
-MIC_CFM <- MIC_pub_data %>%
-  select(name, CFM_R) %>%
-  filter(!is.na(CFM_R))
-MIC_CFM$CFM_R <- str_replace_all(MIC_CFM$CFM_R, "DS", "R")
-
-pwatch_CFM <- pwatch_AMR %>%
-  filter(Genome.Name %in% MIC_CFM$name) %>%
-  select(Genome.Name, Cefixime)
-colnames(pwatch_CFM) <- c("name", "Predicted")
-
-CFM_df <- MIC_CFM %>%
-  left_join(pwatch_CFM) %>%
-  filter(!is.na(Predicted)) %>%
-  count(CFM_R, Predicted)
-colnames(CFM_df)[1] <- "CFM_MIC"
-CFM_df$Predicted <- str_replace_all(CFM_df$Predicted, "NOT_FOUND", "SUSCEPTIBLE")
-CFM_df$Predicted <- factor(CFM_df$Predicted, levels = c("SUSCEPTIBLE", "INTERMEDIATE", "RESISTANT"))
-CFM_df[nrow(CFM_df) + 1,] = c("R","SUSCEPTIBLE", 0)
-CFM_df$n <- as.numeric(CFM_df$n)
-
-CFM_plot <- ggplot(data = CFM_df, aes(x=CFM_MIC, y=n, fill = Predicted)) +
-  geom_bar(stat = "identity", position = position_dodge2(preserve = "single")) +
-  scale_fill_manual(values = c("#5EF79E", "#B75EF7")) +
-  theme_bw() +
-  ylab("# of isolates") +
-  xlab("Cefixime")
-CFM_plot
-
-#Ceftriaxone
-MIC_CRO <- MIC_pub_data %>%
-  select(name, CRO_R) %>%
-  filter(!is.na(CRO_R))
-MIC_CRO$CRO_R <- str_replace_all(MIC_CRO$CRO_R, "DS", "R")
-
-pwatch_CRO <- pwatch_AMR %>%
-  filter(Genome.Name %in% MIC_CRO$name) %>%
-  select(Genome.Name, Ceftriaxone)
-colnames(pwatch_CRO) <- c("name", "Predicted")
-
-CRO_df <- MIC_CRO %>%
-  left_join(pwatch_CRO) %>%
-  filter(!is.na(Predicted)) %>%
-  count(CRO_R, Predicted)
-colnames(CRO_df)[1] <- "CRO_MIC"
-CRO_df$Predicted <- str_replace_all(CRO_df$Predicted, "NOT_FOUND", "SUSCEPTIBLE")
-CRO_df$Predicted <- factor(CRO_df$Predicted, levels = c("SUSCEPTIBLE", "INTERMEDIATE", "RESISTANT"))
-CRO_df[nrow(CRO_df) + 1,] = c("S","RESISTANT", 0)
-CRO_df$n <- as.numeric(CRO_df$n)
-
-CRO_plot <- ggplot(data = CRO_df, aes(x=CRO_MIC, y=n, fill = Predicted)) +
-  geom_bar(stat = "identity", position = position_dodge2(preserve = "single")) +
-  scale_fill_manual(values = c("#5EF79E", "#B75EF7")) +
-  theme_bw() +
-  ylab("# of isolates") +
-  xlab("Ceftriaxone")
-CRO_plot
-
-#bring the plots together
-ggarrange(PEN_plot, TET_plot, CIP_plot, AZM_plot, CFM_plot, CRO_plot, 
-          ncol = 2, nrow = 3, common.legend = T, legend = "right")
-
-#Tetracycline resistance in group B
-TET_cladeB <- isolate_metadata %>%
-  filter(group == "B") %>%
-  count(Tetracycline)
-
-#PathogenWatch resistance mechanisms for clades + AMR
-isolate_metadata <- read.csv("isolate_metadata.csv")
-pwatch_snps <- read.csv("pwatch/amr_snps_genes.csv") %>% 
-  rename(Run = Genome.Name)
-popnet_clades <- isolate_metadata %>%
-  select(Run, group, Azithromycin, Cefixime, Ceftriaxone, Penicillin, Ciprofloxacin, Tetracycline)
-popnet_pwatch_snps <- left_join(popnet_clades, pwatch_snps)
-
-#Azithromycin related SNPs
-AZM_snps <- popnet_pwatch_snps %>%
-  filter(Azithromycin == "RESISTANT")
-
+ggsave("paper assembly/Figures/pwatch_amr.pdf", pwatch_AMR_plot, height = 8, width = 11, units = "in", dpi = 300)
 
 #missing pathogenwatch annotations
 pwatch_na <- popnet_pwatch_snps %>%
@@ -1473,9 +1288,19 @@ MS11_CFU_plot <- ggplot(MS11_CFU, aes(x=Passage, y= CFU, fill = Passage, group =
 ggsave("paper assembly/Figures/MS11_CFU_plot.pdf", MS11_CFU_plot, height = 8, width = 8, units = "in")
 ggsave("paper assembly/Figures/MS11_CFU_plot.png", MS11_CFU_plot, dpi = 300, height = 8, width = 10, units = "in")
 
+#plot colonization curve
+MS11_colony <- read.csv("phase/MS11_passaging/colonization_data.csv")
+
+ggplot(MS11_colony, aes(x=Day, y=Percent, colour=Passage)) +
+  geom_step(linewidth = 1) +
+  theme_classic(base_size = 12) +
+  scale_y_continuous(expand = c(0, 0)) +
+  scale_x_continuous(breaks = seq(0,22,2)) +
+  ylab("Percent colonized (%)")
+
+
 # Tree --------------------------------------------------------------------
 
-#Let's try and make use of itol
 isolate_metadata <- read.csv("isolate_metadata.csv")
 
 #PopNet
@@ -1834,13 +1659,418 @@ CIP_manhattan
 ggsave(CIP_manhattan, file = "paper assembly/Figures/CIP_manhattan.pdf", height = 4, width = 10,
        units = "in", dpi = 300)
 
+#CFM
+CFM_gwas_raw <- read.delim("gwas/raw/Cefixime_gwas.txt") %>%
+  mutate(log10pval = -log10(lrt.pvalue)) %>%
+  filter(variant != "") %>%
+  separate(variant, into = c("CHROM1", "CHROM2","POS", "REF", "ALT"), sep = "_", remove = F) %>%
+  mutate(CHROM1 = 1) %>%
+  select(!CHROM2) %>%
+  mutate(POS = as.numeric(POS)) %>%
+  left_join(vcf_df) %>%
+  left_join(gene_meta, relationship = "many-to-many") %>%
+  distinct() %>%
+  filter(lrt.pvalue <= 0.05) %>%
+  mutate(is_highlight = case_when(Preferred_name == "penA" ~ "penA",
+                                  TRUE ~ "NO")) %>%
+  mutate(is_annotate = ifelse(log10pval>8 & Impact != "LOW" & is_highlight != "NO", "YES", "NO")) %>%
+  distinct(POS, Prot_variant, .keep_all = T)
+
+CFM_manhattan <- ggplot(CFM_gwas_raw, aes(x = POS, y = log10pval)) +
+  geom_point(aes(color=is_highlight), alpha = 0.8, size = 1.3) +
+  scale_x_continuous(expand = c(0,0)) +
+  scale_y_continuous(expand = c(0,0), limits = c(1.3, 120)) +
+  scale_color_manual(values = c("darkgrey", "red"), name = "Gene") +
+  geom_hline(yintercept = -log10(7.19E-7), color = "darkred", linewidth = 1.1) +
+  theme_classic(base_size = 18) +
+  xlab("Base") +
+  ylab("-log10pval")
+
+CFM_manhattan
+
+ggsave(CFM_manhattan, file = "paper assembly/Figures/CFM_manhattan.pdf", height = 4, width = 6,
+       units = "in", dpi = 300)
+
+#CRO
+CRO_gwas_raw <- read.delim("gwas/raw/Ceftriaxone_gwas.txt") %>%
+  mutate(log10pval = -log10(lrt.pvalue)) %>%
+  filter(variant != "") %>%
+  separate(variant, into = c("CHROM1", "CHROM2","POS", "REF", "ALT"), sep = "_", remove = F) %>%
+  mutate(CHROM1 = 1) %>%
+  select(!CHROM2) %>%
+  mutate(POS = as.numeric(POS)) %>%
+  left_join(vcf_df) %>%
+  left_join(gene_meta, relationship = "many-to-many") %>%
+  distinct() %>%
+  filter(lrt.pvalue <= 0.05) %>%
+  mutate(is_highlight = case_when(Preferred_name == "penA" ~ "penA",
+                                  TRUE ~ "NO")) %>%
+  mutate(is_annotate = ifelse(log10pval>8 & Impact != "LOW" & is_highlight != "NO", "YES", "NO")) %>%
+  distinct(POS, Prot_variant, .keep_all = T)
+
+CRO_manhattan <- ggplot(CRO_gwas_raw, aes(x = POS, y = log10pval)) +
+  geom_point(aes(color=is_highlight), alpha = 0.8, size = 1.3) +
+  scale_x_continuous(expand = c(0,0)) +
+  scale_y_continuous(expand = c(0,0), limits = c(1.3, 120)) +
+  scale_color_manual(values = c("darkgrey", "red"), name = "Gene") +
+  geom_hline(yintercept = -log10(7.19E-7), color = "darkred", linewidth = 1.1) +
+  theme_classic(base_size = 18) +
+  xlab("Base") +
+  ylab("-log10pval")
+
+CRO_manhattan
+
+ggsave(CRO_manhattan, file = "paper assembly/Figures/CRO_manhattan.pdf", height = 4, width = 6,
+       units = "in", dpi = 300)
+
+# MIC GWAS ----------------------------------------------------------------
+
+#Read in MICs from pubMLST
+MIC_raw <- readxl::read_xlsx("gwas/MICs/pubMLST_MICs.xlsx") %>%
+  rename(Run = run_accession)
+
+#Read in original list of isolates 
+NCBI_raw <- read.csv("SRA_metadata_final.csv")
+
+#Join MICs with NCBI SRA Run acc
+NCBI_MICs <- NCBI_raw %>%
+  left_join(MIC_raw)
+
+#Add in extra MIC data
+PRJNA771206 <- readxl::read_xlsx("gwas/MICS/PRJNA771206_MICs.xlsx")
+PRJEB55899 <- readxl::read_xlsx("gwas/MICs/PRJEB55899_MICs.xlsx")
+PRJEB40983 <- readxl::read_xlsx("gwas/MICs/PRJEB40983_MICs.xlsx")
+PRJNA868503 <- readxl::read_xlsx("gwas/MICs/PRJNA868503_MICs.xlsx")
+PRJNA992923 <- readxl::read_xlsx("gwas/MICs/PRJNA992923_MICs.xlsx")
+
+NCBI_MICs <- NCBI_MICs %>%
+  rows_update(PRJNA771206, by = "BioSample", unmatched = "ignore") %>%
+  rows_update(PRJEB55899, by = "Run", unmatched = "ignore") %>%
+  rows_update(PRJEB40983, by = "Run", unmatched = "ignore") %>%
+  rows_update(PRJNA868503, by = "Run", unmatched = "ignore") %>%
+  rows_update(PRJNA992923, by = "Run", unmatched = "ignore")
+
+
+#How many isolates are we missing any MIC data for?
+missing_MICs <- NCBI_MICs %>% 
+  filter(is.na(azithromycin_mic) & is.na(benzylpenicillin_mic) & is.na(cefixime_mic) 
+         & is.na(ceftriaxone_mic) & is.na(tetracycline_mic) & is.na(ciprofloxacin_mic))
+
+#All isolates with MIC data
+MICs <- NCBI_MICs %>%
+  filter(!Run %in% missing_MICs$Run)
+
+MICS_geo <- pub_MICs %>%
+  dplyr::count(Country)
+
+write.csv(MICs, "gwas/isolate_MICs.csv", quote = F, row.names = F)
+
+#Make MIC file for pyseer
+MICs <- read.csv("gwas/MIC_gwas/isolate_MICs.csv")
+pyseer_MICs <- MICs %>%
+  select(samples = Run, AZM = azithromycin_mic, PEN = benzylpenicillin_mic, CFM = cefixime_mic,
+         CFO = ceftriaxone_mic, CIP = ciprofloxacin_mic, TET = tetracycline_mic)
+write.table(pyseer_MICs, "gwas/pyseer_MICs.tsv", sep = "\t", row.names = F, quote = F)
+
+
+#Make co-variates file
+cov_metadata <- read.csv("gwas/MIC_gwas/isolate_MICs.csv") %>%
+  select(samples = Run, BioProject, Country)
+
+#Incorporate date on plasmid resistance genes
+AMR_plasmid <- read.delim("gwas/MIC_gwas/AMR_blast.tsv", header = F) %>%
+  mutate(V13 = str_remove_all(V13, "_blast.tsv")) %>%
+  distinct(V13, V2, .keep_all = T) %>%
+  pivot_wider(id_cols = V13, names_from = V2, values_from = V3) %>%
+  mutate(blaTEM = case_when(!is.na(blaTEM) ~ 1,
+                            TRUE ~ 0)) %>%
+  mutate(TetM = case_when(!is.na(TetM_1) | !is.na(TetM_2) ~ 1,
+                          TRUE ~ 0)) %>%
+  select(samples = V13, blaTEM, TetM)
+
+pyseer_covariates <- cov_metadata %>%
+  left_join(AMR_plasmid) %>%
+  mutate(blaTEM = replace_na(blaTEM, 0)) %>%
+  mutate(TetM = replace_na(TetM, 0))
+
+write.table(pyseer_covariates, "gwas/MIC_gwas/pyseer_covariates.tsv", sep = "\t",
+            row.names = F, quote = F)
+
+#Incorporate information on 23S rRNA mutations
+rRNA_vt <- read.delim("gwas/MIC_gwas/final_23SrRNA_vt.tsv") %>%
+  filter(POS == 2047 | POS == 2599) %>%
+  pivot_longer(!c(CHROM, POS, REF), names_to = "samples", values_to = "SNP") %>%
+  filter(SNP != ".") %>%
+  pivot_wider(id_cols = samples, names_from = POS, values_from = SNP) %>%
+  rename(A2509G = "2047", C2611T = "2599") %>%
+  mutate(A2509G = case_when(A2509G == "G" ~ 1,
+                            TRUE ~ 0),
+         C2611T = case_when(C2611T == "T" ~ 1,
+                            TRUE ~ 0))
+pyseer_covariates <- read.delim("gwas/MIC_gwas/pyseer_covariates.tsv") %>%
+  left_join(rRNA_vt) %>%
+  mutate(A2509G = case_when(is.na(A2509G) ~ 0,
+                            TRUE ~ A2509G),
+         C2611T = case_when(is.na(C2611T) ~ 0,
+                            TRUE ~ C2611T))
+
+
+#Check prevalence of mobile elements
+MIC_mobile <- read.delim("gwas/MIC_gwas/pyseer_covariates.tsv")
+
+MIC_mobile$Continent <- countrycode(sourcevar = MIC_mobile$Country, origin = "country.name",
+                                    destination = "region")
+
+MIC_mobile_continent <- MIC_mobile %>%
+  dplyr::count(Continent)
+
+MIC_blaTEM <- MIC_mobile %>%
+  group_by(Continent) %>%
+  dplyr::count(blaTEM)
+
+MIC_tetM <- MIC_mobile %>%
+  group_by(Continent) %>%
+  dplyr::count(TetM)
+
+#Let's try log2 transforming and see if it helps at all.
+
+pyseer_log_MICs <- MICs %>%
+  select(samples = Run, AZM = azithromycin_mic, PEN = benzylpenicillin_mic, CFM = cefixime_mic,
+         CFO = ceftriaxone_mic, CIP = ciprofloxacin_mic, TET = tetracycline_mic) %>%
+  mutate_if(is.numeric, log2)
+write.table(pyseer_log_MICs, "gwas/pyseer_log_MICs.tsv", sep = "\t", row.names = F, quote = F)
+
+#process output for combining with snpEff annotations
+#Start by reading in and checking out the vcf file
+pyseer_vcf <- read.vcfR("gwas/MIC_gwas/pyseer_fixed_vcf.anno.vcf.gz")
+
+#get annotations 
+vcf_anno <- INFO2df(pyseer_vcf) %>%
+  select(ANN)
+vcfr_tidy <- vcfR2tidy(pyseer_vcf)
+
+vcf_gt <- extract.gt(pyseer_vcf)
+
+vcf_df <- data.frame(vcfr_tidy$fix$CHROM)
+vcf_df$POS <- as.character(vcfr_tidy$fix$POS)
+vcf_df$REF <- vcfr_tidy$fix$REF
+vcf_df$ALT <- vcfr_tidy$fix$ALT
+vcf_df$ANN <- vcf_anno$ANN
+
+vcf_df <- vcf_df %>%
+  separate(ANN, into = c("Allele", "Variant_ann", "Impact", "Gene_name", "Locus_tag", "Feature", 
+                         "Feature_ID", "Transcript", "Rank_total", "Ntd_variant", "Prot_variant",
+                         "cDNA_pos", "cDS_pos", "Prot_pos"), sep = "\\|")
+colnames(vcf_df)[1] <- "CHROM"
+
+write.csv(vcf_df, "gwas/MIC_gwas/snpEff_MIC_annotations.csv", quote = F, row.names = F)
+
+#integrate gwas results with snpEff annotations and gene metadata
+vcf_df <- read.csv("gwas/MIC_gwas/snpEff_MIC_annotations.csv")
+gene_meta <- read.csv("gene_metadata.csv")
+
+process_gwas <- function(in_file) {
+  gwas_df <- read.delim(file = paste0("gwas/MIC_gwas/results/", in_file)) %>%
+    mutate(log10pval = -log10(lrt.pvalue)) %>%
+    filter(variant != "") %>%
+    separate(variant, into = c("CHROM1", "CHROM2","POS", "REF", "ALT"), sep = "_") %>%
+    unite(c("CHROM1", "CHROM2"), sep = "_", col = "CHROM") %>%
+    mutate(POS = as.numeric(POS))
+  gwas_ann <- gwas_df %>%
+    left_join(vcf_df) %>%
+    left_join(gene_meta, relationship = "many-to-many") %>%
+    distinct()
+  write.csv(gwas_ann, paste0("gwas/MIC_gwas/results/", str_replace(in_file, ".txt", ""),"_ann.csv"), quote = F, row.names = F)
+}
+
+gwas_files <- list.files("gwas/MIC_gwas/results/")
+
+sapply(gwas_files, process_gwas)
+
+process_gwas("sig_AZM_gwas.txt")
+
+#Let's make some plots for publication highlighting regions
+#AZM
+#Check what genes are coming up the most
+AZM_gwas_sig <- read.csv("gwas/MIC_gwas/results/sig_AZM_gwas_ann.csv") %>%
+  filter(Impact != "LOW") %>%
+  dplyr::count(Gene_name)
+
+#plot
+AZM_gwas_raw <- read.delim("gwas/MIC_gwas/raw/AZM_vcf_gwas.txt") %>%
+  mutate(log10pval = -log10(lrt.pvalue)) %>%
+  filter(variant != "") %>%
+  separate(variant, into = c("CHROM1", "CHROM2","POS", "REF", "ALT"), sep = "_", remove = F) %>%
+  mutate(CHROM1 = 1) %>%
+  select(!CHROM2) %>%
+  mutate(POS = as.numeric(POS)) %>%
+  left_join(vcf_df) %>%
+  left_join(gene_meta, relationship = "many-to-many") %>%
+  distinct() %>%
+  filter(lrt.pvalue <= 0.05) %>%
+  mutate(is_highlight = case_when(POS > 1260000 & POS < 1280000 ~ "mtrRCDE",
+                                  POS > 1716800 & POS < 1717900 ~ "nuoH",
+                                  POS > 1810000 & POS < 1820000 ~ "mqo",
+                                  POS > 1968700 & POS < 1969350 ~ "rplD",
+                                  POS > 1773200 & POS < 1773500 ~ "rplM",
+                                  POS > 1983500 & POS < 1987500 ~ "porB",
+                                  TRUE ~ "NO")) %>%
+  mutate(is_annotate = ifelse(log10pval>8 & Impact != "LOW" & is_highlight != "NO", "YES", "NO")) %>%
+  distinct(POS, Prot_variant, .keep_all = T)
+
+AZM_manhattan <- ggplot(AZM_gwas_raw, aes(x = POS, y = log10pval)) +
+  geom_point(aes(color=is_highlight), alpha = 0.8, size = 1.3) +
+  scale_x_continuous(expand = c(0,0)) +
+  scale_y_continuous(expand = c(0,0), limits = c(1.3, 250)) +
+  geom_label_repel(data = subset(AZM_gwas_raw, is_annotate=="YES"), aes(label=Prot_variant), size = 2) +
+  scale_color_manual(values = c("red", "blue", "darkgrey", "yellow", "purple", "forestgreen", "orange"), name = "Gene") +
+  geom_hline(yintercept = -log10(1.85E-6), color = "darkred", linewidth = 1.1) +
+  theme_classic(base_size = 18) +
+  xlab("Base") +
+  ylab("-log10pval")
+AZM_manhattan
+ggsave(AZM_manhattan, file = "gwas/MIC_gwas/plots/AZM_manhattan.pdf", height = 4, width = 10,
+       units = "in", dpi = 300)
+ggsave(AZM_manhattan, file = "paper assembly/Figures/AZM_manhattan.png", height = 4, width = 10,
+       units = "in", dpi = 300)
+
+#Only variants with impact
+AZM_gwas_impact <- read.delim("gwas/MIC_gwas/raw/AZM_vcf_gwas.txt") %>%
+  mutate(log10pval = -log10(lrt.pvalue)) %>%
+  filter(variant != "") %>%
+  separate(variant, into = c("CHROM1", "CHROM2","POS", "REF", "ALT"), sep = "_", remove = F) %>%
+  mutate(CHROM1 = 1) %>%
+  select(!CHROM2) %>%
+  mutate(POS = as.numeric(POS)) %>%
+  left_join(vcf_df) %>%
+  left_join(gene_meta, relationship = "many-to-many") %>%
+  distinct() %>%
+  filter(lrt.pvalue <= 0.05) %>%
+  filter(Impact != "LOW" & Impact != "MODIFIER") %>%
+  mutate(is_highlight = case_when(POS > 1260000 & POS < 1280000 ~ "mtr",
+                                  POS > 1716800 & POS < 1717900 ~ "nuoH",
+                                  POS > 1810000 & POS < 1820000 ~ "mqo",
+                                  POS > 1968700 & POS < 1969350 ~ "rplD",
+                                  TRUE ~ "NO")) %>%
+  mutate(is_annotate = ifelse(log10pval>8 & Impact != "LOW" & is_highlight != "NO", "YES", "NO")) %>%
+  distinct(POS, Prot_variant, .keep_all = T)
+
+ggsave(AZM_manhattan, file = "gwas/MIC_gwas/plots/AZM_manhattan.pdf", height = 4, width = 10,
+       units = "in", dpi = 300)
+ggsave(AZM_manhattan, file = "gwas/MIC_gwas/plots/AZM_manhattan.png", height = 4, width = 10,
+       units = "in", dpi = 300)
+
+AZM_impact_manhattan <- ggplot(AZM_gwas_impact, aes(x = POS, y = log10pval)) +
+  geom_point(aes(color=is_highlight), alpha = 0.8, size = 1.3) +
+  scale_x_continuous(expand = c(0,0)) +
+  scale_y_continuous(expand = c(0,0), limits = c(1.3, 250)) +
+  geom_label_repel(data = subset(AZM_gwas_raw, is_annotate=="YES"), aes(label=Prot_variant), size = 2) +
+  scale_color_manual(values = c("red", "blue", "darkgrey", "yellow", "purple"), name = "Gene") +
+  geom_hline(yintercept = -log10(1.85E-6), color = "darkred", linewidth = 1.1) +
+  theme_classic(base_size = 18) +
+  xlab("Base") +
+  ylab("-log10pval")
+AZM_impact_manhattan
+ggsave(AZM_impact_manhattan, file = "gwas/MIC_gwas/plots/impact_AZM_manhattan.pdf", height = 4, width = 10,
+       units = "in", dpi = 300)
+ggsave(AZM_impact_manhattan, file = "gwas/MIC_gwas/plots/impact_AZM_manhattan.png", height = 4, width = 10,
+       units = "in", dpi = 300)
+
+#CIP
+CIP_gwas_raw <- read.delim("gwas/MIC_gwas/raw/CIP_vcf_gwas.txt") %>%
+  mutate(log10pval = -log10(lrt.pvalue)) %>%
+  filter(variant != "") %>%
+  separate(variant, into = c("CHROM1", "CHROM2","POS", "REF", "ALT"), sep = "_", remove = F) %>%
+  mutate(CHROM1 = 1) %>%
+  select(!CHROM2) %>%
+  mutate(POS = as.numeric(POS)) %>%
+  left_join(vcf_df) %>%
+  left_join(gene_meta, relationship = "many-to-many") %>%
+  distinct() %>%
+  filter(lrt.pvalue <= 0.05) %>%
+  mutate(is_highlight = case_when(POS > 690000 & POS < 700000 ~ "gyrA",
+                                  POS > 196000 & POS < 200000 ~ "parC",
+                                  POS > 1600000 & POS < 1602000 ~ "lrgB",
+                                  TRUE ~ "NO")) %>%
+  mutate(is_annotate = ifelse(log10pval>8 & Impact != "LOW" & is_highlight != "NO", "YES", "NO")) %>%
+  distinct(POS, Prot_variant, .keep_all = T)
+
+CIP_manhattan <- ggplot(CIP_gwas_raw, aes(x = POS, y = log10pval)) +
+  geom_point(aes(color=is_highlight), alpha = 0.8, size = 1.3) +
+  scale_x_continuous(expand = c(0,0)) +
+  scale_y_continuous(expand = c(0,0), limits = c(1.3, 350)) +
+  geom_label_repel(data = subset(CIP_gwas_raw, is_annotate=="YES"), aes(label=Prot_variant), size = 2) +
+  scale_color_manual(values = c("navyblue", "darkred", "darkgrey", "forestgreen"), name = "Gene") +
+  geom_hline(yintercept = -log10(7.19E-7), color = "darkred", linewidth = 1.1) +
+  theme_classic(base_size = 18) +
+  xlab("Base") +
+  ylab("-log10pval")
+
+CIP_gwas_genes <- read.csv("gwas/MIC_gwas/results/sig_CIP_gwas_ann.csv") %>%
+  filter(Impact != "LOW" | Impact != "MODIFIER") %>%
+  dplyr::count(Gene)
+
+CIP_manhattan
+
+ggsave(CIP_manhattan, file = "gwas/MIC_gwas/plots/CIP_manhattan.pdf", height = 4, width = 10,
+       units = "in", dpi = 300)
+
+#CFM
+CFM_gwas_raw <- read.delim("gwas/MIC_gwas/raw/CFM_vcf_gwas.txt") %>%
+  mutate(log10pval = -log10(lrt.pvalue)) %>%
+  filter(variant != "") %>%
+  separate(variant, into = c("CHROM1", "CHROM2","POS", "REF", "ALT"), sep = "_", remove = F) %>%
+  mutate(CHROM1 = 1) %>%
+  select(!CHROM2) %>%
+  mutate(POS = as.numeric(POS)) %>%
+  left_join(vcf_df) %>%
+  left_join(gene_meta, relationship = "many-to-many") %>%
+  distinct() %>%
+  filter(lrt.pvalue <= 0.05) %>%
+  mutate(is_highlight = case_when(POS > 1463000 & POS < 1465000 ~ "penA",
+                                  TRUE ~ "NO")) %>%
+  mutate(is_annotate = ifelse(log10pval>8 & Impact != "LOW" & is_highlight != "NO", "YES", "NO")) %>%
+  distinct(POS, Prot_variant, .keep_all = T)
+
+CFM_manhattan <- ggplot(CFM_gwas_raw, aes(x = POS, y = log10pval)) +
+  geom_point(aes(color=is_highlight), alpha = 0.8, size = 1.3) +
+  scale_x_continuous(expand = c(0,0)) +
+  scale_y_continuous(expand = c(0,0)) +
+  geom_label_repel(data = subset(CFM_gwas_raw, is_annotate=="YES"), aes(label=Prot_variant), size = 2) +
+  scale_color_manual(values = c("darkgrey", "red"), name = "Gene") +
+  geom_hline(yintercept = -log10(7.19E-7), color = "darkred", linewidth = 1.1) +
+  theme_classic() +
+  xlab("Base") +
+  ylab("-log10pval")
+
+CFM_manhattan
+
+ggsave(PEN_manhattan, file = "paper assembly/Figures/PEN_manhattan.pdf", height = 4, width = 10,
+       units = "in", dpi = 300)
+
+#Check on the results with the kmers
+
+process_gwas_kmer <- function(in_file, drug) {
+  gwas_kmer_df <- read.delim(file = paste0("gwas/MIC_gwas/results/", in_file), stringsAsFactors = FALSE, header = TRUE) 
+  gwas_kmer_plot <- ggplot(gwas_kmer_df, aes(x=avg_beta, y=maxp, colour=avg_maf, size=hits, label=gene)) +
+    geom_point(alpha=0.5) +
+    geom_text_repel(aes(size=60), show.legend = FALSE, colour='black') +
+    scale_size("Number of k-mers", range=c(1,10)) +
+    scale_colour_gradient('Average MAF') +
+    theme_bw(base_size=14) +
+    ggtitle(paste0(drug, " resistance")) +
+    xlab("Average effect size") +
+    ylab("Maximum -log10(p-value)")
+  ggsave(gwas_kmer_plot, file = paste0("gwas/MIC_gwas/plots/", drug, "_kmer_plot.pdf"), height = 8,
+         width = 10, units = "in", dpi = 300)
+}
+
+process_gwas_kmer(in_file = "CFM_genes_kmer.txt", drug = "Cefixime")
 # dNdS --------------------------------------------------------------------
 #process json files from BUSTED hyphy
 setwd("C:/Users/dunca/OneDrive - University of Toronto/Documents/Projects/Ngoclustering/New_test_IPNC/dNdS/BUSTED_json")
 files <- list.files(pattern = "BUSTED.json")
 selected_genes <- data.frame(NULL)
-
-test_json <- read_json("dNdS/BUSTED_json/group_204_clean.fasta.BUSTED.json")
 
 BUSTED_process <- function(in_file) {
   BUSTED_json <- read_json(in_file)
@@ -1861,6 +2091,13 @@ lapply(files, BUSTED_process)
 setwd("C:/Users/dunca/OneDrive - University of Toronto/Documents/Projects/Ngoclustering/New_test_IPNC")
 write.csv(selected_genes, "dNdS/BUSTED_selected_genes.csv", quote = F, row.names = F)
 
+selected_genes <- read.csv("dNdS/BUSTED_selected_genes.csv")
+selected_genes_corrected <- selected_genes %>%
+  mutate(BH_pval = p.adjust(pval, method = "BH")) %>%
+  mutate(Significant_corrected = case_when(BH_pval <= 0.05 ~ "TRUE",
+                                           TRUE ~ "FALSE"))
+write.csv(selected_genes_corrected, "dNdS/BUSTED_selected_corrected_genes.csv", quote = F, row.names = F)
+
 #merge BUSTED selection with metadata
 selected_genes <- read.csv("dNdS/BUSTED_selected_genes.csv")
 gene_metadata <- read.csv("gene_metadata.csv")
@@ -1880,7 +2117,7 @@ pSort <- read.delim("dNdS/psort.txt") %>%
 pSort_locations <- pSort %>%
   count(Location)
 
-gene_selection <- left_join(gene_metadata, selected_genes) %>%
+gene_selection <- left_join(gene_metadata, selected_genes_corrected) %>%
   left_join(COG_categories) %>%
   left_join(pSort) %>%
   filter(Pangenome == "Core") %>%
@@ -1934,7 +2171,44 @@ COG2gene <- gene_selection[,c("COG_category", "Gene")]
 enricher(test_genes, TERM2GENE = COG2gene)
 COG_enriched <- enricher(test_genes, TERM2GENE = COG2gene)
 
-COG_enriched
+#KEGG enrichment for genes with kos
+kegg_ko_mapping <- read.delim("kegg_ko_mapping.txt", header = F)
+colnames(kegg_ko_mapping) <- c("KEGG_gene", "KEGG_ko")
+kegg_enrich_df <- gene_metadata %>%
+  left_join(kegg_ko_mapping) %>%
+  select(Gene, KEGG_ko, KEGG_gene, Pangenome) %>%
+  left_join(selected_genes) %>%
+  filter(Pangenome == "Core") %>%
+  mutate(Significant = case_when(Pangenome == "Core" & is.na(Significant) ~ FALSE,
+                                 TRUE ~ Significant)) %>%
+  filter(!is.na(KEGG_gene)) %>%
+  filter(Significant == TRUE) %>%
+  distinct(Gene, .keep_all = T)
+
+kegg_enrich_path <- enrichKEGG(gene = kegg_enrich_df$KEGG_gene,
+                               organism = "ngk",
+                               pvalueCutoff = 0.05)
+head(kegg_enrich_path)
+
+dotplot(kegg_enrich_path)
+
+kegg_enrich_module <- enrichMKEGG(gene = kegg_enrich_df$KEGG_gene,
+                                  organism = "ngk",
+                                  pvalueCutoff = 0.05)
+
+dotplot(kegg_enrich_module)
+
+#ECs
+EC_selected <- positive_selection %>%
+  filter(!is.na(EG_EC))
+EC_no_selected <- gene_selection %>%
+  filter(Significant != "TRUE") %>%
+  filter(!is.na(EG_EC))
+count(EC_selected, Significant)
+count(EC_selected, Significant)
+
+KEGG_modules <- EC_selected %>%
+  count(KEGG_Module, Significant)
 
 #Let's plot some values from busted on a dotplot or scatter plot
 dnds_plot_df <- gene_selection %>%
@@ -2041,6 +2315,53 @@ selected_AMR_sites <- selected_sites %>%
 porB_pos_select <- selected_AMR_sites %>%
   filter(Gene == "group_340") %>%
   filter(Selection == "Positive")
+
+#Genomegamap results
+gom_raw <- read.delim("dNdS/gom_out.txt", header = F) %>%
+  select(Gene = V1, Factor = V2, Value = V3) %>%
+  pivot_wider(id_cols = Gene, names_from = Factor, values_from = Value)
+
+gom_selection <- gom_raw %>%
+  filter(theta > 0.005) %>%
+  mutate(Selection = case_when(omega > 1 ~ "Positive",
+                               omega < 1 ~ "Negative",
+                               omega == 1 ~ "Neutral"))
+
+write.csv(gom_selection, "dNdS/gom_selection.csv", quote = F, row.names = F)
+
+#Enrichment of locations from GOM results
+pSort_selection_GOM <- gom_selection %>%
+  left_join(pSort) %>%
+  mutate(Location = str_remove_all(Location, "Likely_")) %>%
+  mutate(Location = case_when(Location == "CytoMembrane" ~ "CytoplasmicMembrane",
+                              Location == "EC" ~ "Extracellular",
+                              Location == "OM" ~ "OuterMembrane",
+                              TRUE ~ Location))
+
+#pSort selection vis
+ggplot(data = pSort_selection_GOM, aes(x=Location, y=omega)) +
+  geom_boxplot()
+
+#Clusterprofiler enrichment of locations
+test_genes <- pSort_selection_GOM$Gene[pSort_selection_GOM$Selection == "Positive"]
+loc2gene <- pSort_selection_GOM[,c("Location", "Gene")]
+enricher(test_genes, TERM2GENE = loc2gene)
+psort_enriched <- enricher(test_genes, TERM2GENE = loc2gene)
+
+psort_enriched
+
+#Compare with BUSTED
+busted_selection <- selected_genes_corrected %>%
+  left_join(gom_selection) %>%
+  mutate(agreement = case_when(dNdS > 1 & Selection == "Positive" & Significant_corrected == TRUE ~ "Agree",
+                               dNdS < 1 & Selection == "Negative" ~ "Agree",
+                               TRUE ~ "Disagree"))
+busted_comparison <- busted_selection %>%
+  filter(Significant_corrected == TRUE) %>%
+  filter(!is.na(Selection)) %>%
+  mutate(Distance = abs(dNdS-omega)) 
+
+mean(busted_comparison$Distance)
 
 # PopNet + Graphia visualization ------------------------------------------
 #load in cytoscape nodes and metadata
